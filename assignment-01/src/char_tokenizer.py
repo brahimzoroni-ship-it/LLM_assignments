@@ -37,14 +37,24 @@ class CharacterTokenizer:
           (sorted => the ids are reproducible from run to run)
         * keep token_to_id and id_to_token consistent
         """
-        raise NotImplementedError
+        self._reset()
+        chars = sorted({ch for text in texts for ch in text})
+        for ch in chars:
+            if ch not in self.token_to_id:          # a char can't clash with "[PAD]" etc. (len 1)
+                new_id = len(self.token_to_id)
+                self.token_to_id[ch] = new_id
+                self.id_to_token[new_id] = ch
 
     def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
         """One id per character; unknown characters -> id of [UNK].   (= notebook 02, exercise 2.2)
 
         If add_special_tokens is True, wrap the sequence: [BOS] ... [EOS].
         """
-        raise NotImplementedError
+        unk = self.token_to_id[self.UNK]
+        ids = [self.token_to_id.get(ch, unk) for ch in text]
+        if add_special_tokens:
+            ids = [self.token_to_id[self.BOS]] + ids + [self.token_to_id[self.EOS]]
+        return ids
 
     def decode(self, ids: Iterable[int], skip_special_tokens: bool = True) -> str:
         """Inverse of encode.
@@ -53,4 +63,12 @@ class CharacterTokenizer:
         * skip_special_tokens=False -> keep them, written as "[BOS]" etc.
         * an id that is not in the vocabulary -> raise ValueError
         """
-        raise NotImplementedError
+        pieces = []
+        for i in ids:
+            if i not in self.id_to_token:
+                raise ValueError(f"unknown token id: {i}")
+            tok = self.id_to_token[i]
+            if skip_special_tokens and tok in self.SPECIAL_TOKENS:
+                continue
+            pieces.append(tok)
+        return "".join(pieces)

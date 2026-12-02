@@ -79,7 +79,9 @@ class BPETokenizer:
 
         Hint: Counter, and tuple(word) + (END_OF_WORD,).
         """
-        raise NotImplementedError
+        lines = corpus.splitlines() if isinstance(corpus, str) else corpus
+        counts = Counter(word for line in lines for word in line.split())
+        return {tuple(word) + (END_OF_WORD,): freq for word, freq in counts.items()}
 
     # ---- TODO 2 -----------------------------------------------------------
     def get_pair_frequencies(self, word_freqs: WordFreqs) -> Counter:
@@ -90,7 +92,11 @@ class BPETokenizer:
         A pair that occurs twice inside one word counts twice.
         Hint: zip(symbols, symbols[1:])
         """
-        raise NotImplementedError
+        pairs: Counter = Counter()
+        for symbols, freq in word_freqs.items():
+            for a, b in zip(symbols, symbols[1:]):
+                pairs[(a, b)] += freq          # weighted: each occurrence counts `freq` times
+        return pairs
 
     # ---- TODO 3 -----------------------------------------------------------
     def merge_pair(self, pair: Pair, word_freqs: WordFreqs) -> WordFreqs:
@@ -106,7 +112,24 @@ class BPETokenizer:
           * total frequency is preserved
           * if two words become identical, add their frequencies
         """
-        raise NotImplementedError
+        a, b = pair
+        merged_symbol = a + b
+        new_table: WordFreqs = {}
+        for symbols, freq in word_freqs.items():
+            new_symbols: list[str] = []
+            i = 0
+            while i < len(symbols):
+                # left-to-right scan: once a pair is merged we jump over both symbols,
+                # so ("a","a","a") -> ("aa","a") and never ("a","aa")
+                if i < len(symbols) - 1 and symbols[i] == a and symbols[i + 1] == b:
+                    new_symbols.append(merged_symbol)
+                    i += 2
+                else:
+                    new_symbols.append(symbols[i])
+                    i += 1
+            key = tuple(new_symbols)
+            new_table[key] = new_table.get(key, 0) + freq     # identical words add up
+        return new_table
 
     # ---- TODO 4 -----------------------------------------------------------
     def train(self, corpus: Union[str, Iterable[str]], num_merges: int = 10) -> "BPETokenizer":
@@ -122,7 +145,36 @@ class BPETokenizer:
         After the loop fill: word_freqs, merge_ranks, token_to_id, id_to_token.
         Calling train() twice must start from scratch (reset merges etc.).
         """
-        raise NotImplementedError
+        # start from scratch (calling train() twice must not accumulate state)
+        self.merges, self.merge_frequencies = [], []
+        self.merge_ranks, self.word_freqs = {}, {}
+        self.token_to_id, self.id_to_token = {}, {}
+
+        word_table = self.initialize_vocabulary(corpus)
+        base_symbols = {s for symbols in word_table for s in symbols}   # characters + "</w>"
+
+        for _ in range(num_merges):
+            pairs = self.get_pair_frequencies(word_table)
+            if not pairs:                                   # every word is a single symbol
+                break
+            # highest frequency first; ties -> lexicographically smallest pair
+            best = min(pairs, key=lambda p: (-pairs[p], p))
+            self.merges.append(best)
+            self.merge_frequencies.append(pairs[best])
+            word_table = self.merge_pair(best, word_table)
+
+        self.word_freqs = word_table
+        self.merge_ranks = {pair: rank for rank, pair in enumerate(self.merges)}
+
+        # vocabulary: [UNK]=0, base symbols sorted, then one token per merge in merge order
+        tokens = [UNK] + sorted(base_symbols)
+        for a, b in self.merges:
+            tokens.append(a + b)
+        for tok in tokens:
+            if tok not in self.token_to_id:     # a merge can never recreate an existing symbol,
+                self.token_to_id[tok] = len(self.token_to_id)   # but stay safe against duplicates
+        self.id_to_token = {i: t for t, i in self.token_to_id.items()}
+        return self
 
     # ---- TODO 5 -----------------------------------------------------------
     def encode_word(self, word: str) -> list[str]:
@@ -140,12 +192,43 @@ class BPETokenizer:
         Characters never seen in training stay as single symbols (this is the
         weakness that byte-level BPE fixes, see question C.5-8).
         """
-        raise NotImplementedError
+        symbols = list(word) + [END_OF_WORD]
+        # Strategy B: repeatedly merge the adjacent pair with the SMALLEST rank
+        # (= the rule that was learned first). Cost ~ O(len(word)^2), independent of
+        # the number of merges, instead of O(#merges * len(word)) for strategy A.
+        while len(symbols) > 1:
+            best_rank, best_pair = None, None
+            for pair in zip(symbols, symbols[1:]):
+                rank = self.merge_ranks.get(pair)
+                if rank is not None and (best_rank is None or rank < best_rank):
+                    best_rank, best_pair = rank, pair
+            if best_pair is None:                # nothing mergeable any more
+                break
+            symbols = self._merge_in_list(symbols, best_pair)
+        return symbols
+
+    @staticmethod
+    def _merge_in_list(symbols: list[str], pair: Pair) -> list[str]:
+        """Merge every (left-to-right, non-overlapping) occurrence of `pair` in a symbol list."""
+        a, b = pair
+        out: list[str] = []
+        i = 0
+        while i < len(symbols):
+            if i < len(symbols) - 1 and symbols[i] == a and symbols[i + 1] == b:
+                out.append(a + b)
+                i += 2
+            else:
+                out.append(symbols[i])
+                i += 1
+        return out
 
     def encode(self, text: str) -> list[str]:
         """Tokenize a sentence: split on whitespace, encode_word each word,
         concatenate the token lists."""
-        raise NotImplementedError
+        tokens: list[str] = []
+        for word in text.split():
+            tokens.extend(self.encode_word(word))
+        return tokens
 
     def decode(self, tokens: list[str]) -> str:
         """Inverse of encode: concatenate, turn "</w>" into a space, strip.
@@ -153,4 +236,4 @@ class BPETokenizer:
         decode(encode("low lower")) == "low lower"
         (runs of whitespace in the input are normalized to one space)
         """
-        raise NotImplementedError
+        return "".join(tokens).replace(END_OF_WORD, " ").strip()

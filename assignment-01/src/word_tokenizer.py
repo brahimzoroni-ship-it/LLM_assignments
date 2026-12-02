@@ -79,19 +79,48 @@ class WordTokenizer:
         4. keep at most max_vocab_size of them (if it is not None)
         5. assign ids after the 4 special tokens
         """
-        raise NotImplementedError
+        self._reset()
+        counts = Counter(tok for text in texts for tok in word_tokenize(text))
+        kept = [(tok, c) for tok, c in counts.items() if c >= self.min_freq]
+        kept.sort(key=lambda tc: (-tc[1], tc[0]))          # frequency desc, then alphabetical
+        if self.max_vocab_size is not None:
+            kept = kept[: self.max_vocab_size]
+        for tok, _ in kept:
+            if tok not in self.token_to_id:                # e.g. a literal "[PAD]" can't be tokenized
+                new_id = len(self.token_to_id)             # as one token anyway, but stay safe
+                self.token_to_id[tok] = new_id
+                self.id_to_token[new_id] = tok
 
     def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
         """Unknown tokens -> id of [UNK]. Optionally wrap with [BOS] ... [EOS]."""
-        raise NotImplementedError
+        unk = self.token_to_id[self.UNK]
+        ids = [self.token_to_id.get(tok, unk) for tok in word_tokenize(text)]
+        if add_special_tokens:
+            ids = [self.token_to_id[self.BOS]] + ids + [self.token_to_id[self.EOS]]
+        return ids
 
     def decode(self, ids: Iterable[int], skip_special_tokens: bool = True) -> str:
         """Ids -> tokens -> text (use detokenize). Unknown id -> ValueError."""
-        raise NotImplementedError
+        tokens = []
+        for i in ids:
+            if i not in self.id_to_token:
+                raise ValueError(f"unknown token id: {i}")
+            tok = self.id_to_token[i]
+            if skip_special_tokens and tok in self.SPECIAL_TOKENS:
+                continue
+            tokens.append(tok)
+        return detokenize(tokens)
 
     def oov_rate(self, texts: Iterable[str]) -> float:
         """Fraction of token OCCURRENCES (not distinct tokens) encoded as [UNK].   (= notebook 02, exercise 2.4)
 
         Return 0.0 if there are no tokens at all.
         """
-        raise NotImplementedError
+        unk = self.token_to_id[self.UNK]
+        total = unknown = 0
+        for text in texts:
+            for tok in word_tokenize(text):
+                total += 1
+                if self.token_to_id.get(tok, unk) == unk:
+                    unknown += 1
+        return unknown / total if total else 0.0
