@@ -1,0 +1,54 @@
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Secrets & Environment Variables (API keys like OPENAI_API_KEY, HF_TOKEN, etc.)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python Environments & Caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+build/
+dist/
+*.egg-info/
+
+# LLM Weights, Checkpoints & Local Indexes / Vector Stores
+*.bin
+*.pt
+*.pth
+*.safetensors
+*.gguf
+*.onnx
+checkpoints/
+models/
+chroma/
+faiss_index/
+qdrant_storage/
+.cache/huggingface/
+
+# Data, Logs & Run Artifacts
+data/
+*.csv
+*.jsonl
+*.parquet
+*.sqlite
+*.db
+*.log
+runs/
+wandb/
+mlruns/
