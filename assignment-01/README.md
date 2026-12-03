@@ -258,16 +258,3 @@ You will train a production-grade BPE tokenizer with Hugging Face `tokenizers`, 
 6. Devlin et al. (2019). *BERT.* NAACL.
 7. The Unicode Standard — Normalization Forms (UAX #15): https://unicode.org/reports/tr15/
 8. Hugging Face LLM Course, chapter 6 (tokenizers): https://huggingface.co/learn/llm-course
-
-
----
-
-## How to reproduce my solution
-
-```bash
-python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
-python scripts/download_data.py      # Tiny Shakespeare (data/toy and data/raw come with the assignment)
-pytest                               # all tests
-# then run notebooks 01 -> 05 top to bottom (04 writes results/*.csv that 05 reads); figures go to results/figures/
-# report: report/report.pdf (source: report/report.md)
-```

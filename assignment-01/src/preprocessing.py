@@ -34,51 +34,6 @@ def normalize_unicode(text: str) -> str:
 # --------------------------------------------------------------------------
 # TODO 2 -- HTML
 # --------------------------------------------------------------------------
-# Block-level tags start a new "line" of text, so we emit a space around them.
-# Inline tags (<b>, <i>, <a>, <span> ...) emit nothing, so "<b>very</b>." stays "very.".
-BLOCK_TAGS = {
-    "p", "div", "br", "li", "ul", "ol", "tr", "td", "th", "table", "section",
-    "article", "header", "footer", "nav", "aside", "blockquote", "pre", "hr",
-    "h1", "h2", "h3", "h4", "h5", "h6", "dl", "dt", "dd", "form", "fieldset",
-    "figure", "figcaption", "main", "title", "head", "body", "html",
-}
-SKIP_TAGS = {"script", "style"}   # their content is code, not visible text
-
-
-class _TextExtractor(HTMLParser):
-    """Collect the visible text of an HTML fragment."""
-
-    def __init__(self) -> None:
-        # convert_charrefs=True: the parser decodes &amp;, &copy;, &nbsp; ... for us,
-        # and it does so on TEXT nodes only (so "&lt;p&gt;" can never be mistaken for a tag).
-        super().__init__(convert_charrefs=True)
-        self._parts: list[str] = []
-        self._skip_depth = 0      # > 0 while we are inside <script> / <style>
-
-    def handle_starttag(self, tag, attrs):
-        if tag in SKIP_TAGS:
-            self._skip_depth += 1
-        elif tag in BLOCK_TAGS:
-            self._parts.append(" ")
-
-    def handle_startendtag(self, tag, attrs):      # <br/>
-        if tag in BLOCK_TAGS:
-            self._parts.append(" ")
-
-    def handle_endtag(self, tag):
-        if tag in SKIP_TAGS:
-            self._skip_depth = max(0, self._skip_depth - 1)
-        elif tag in BLOCK_TAGS:
-            self._parts.append(" ")
-
-    def handle_data(self, data):
-        if self._skip_depth == 0:
-            self._parts.append(data)
-
-    def get_text(self) -> str:
-        return "".join(self._parts)
-
-
 def remove_html(text: str) -> str:
     """Remove HTML tags and return the visible text.   (= notebook 01, exercise 1.3: complete the
     TextExtractor class there, then move it into this file)
@@ -101,10 +56,41 @@ def remove_html(text: str) -> str:
         decoded for you.
       * Order matters: decode entities AFTER removing tags, never before.
     """
-    extractor = _TextExtractor()
-    extractor.feed(text)
-    extractor.close()
-    return extractor.get_text()
+    class VisibleTextParser(HTMLParser):
+        BLOCK_TAGS = {
+            "address", "article", "aside", "blockquote", "br", "dd", "div",
+            "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form",
+            "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li",
+            "main", "nav", "ol", "p", "pre", "section", "table", "tr", "ul",
+        }
+
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.parts = []
+            self.hidden_depth = 0
+
+        def handle_starttag(self, tag, attrs):
+            tag = tag.lower()
+            if tag in {"script", "style"}:
+                self.hidden_depth += 1
+            elif not self.hidden_depth and tag in self.BLOCK_TAGS:
+                self.parts.append(" ")
+
+        def handle_endtag(self, tag):
+            tag = tag.lower()
+            if tag in {"script", "style"}:
+                self.hidden_depth = max(0, self.hidden_depth - 1)
+            elif not self.hidden_depth and tag in self.BLOCK_TAGS:
+                self.parts.append(" ")
+
+        def handle_data(self, data):
+            if not self.hidden_depth:
+                self.parts.append(data)
+
+    parser = VisibleTextParser()
+    parser.feed(text)
+    parser.close()
+    return "".join(parser.parts)
 
 
 # --------------------------------------------------------------------------
@@ -132,11 +118,8 @@ def preprocess_text(text: Optional[str]) -> str:
     """
     if not isinstance(text, str):
         return ""
-    # Order: (1) HTML first, because entity decoding (&nbsp; -> \xa0, &eacute; -> é) and tag
-    # removal can create new whitespace / composed characters; (2) Unicode NFC next, so that
-    # characters coming from entities or decomposed input are in canonical form; (3) whitespace
-    # last, so it cleans up everything the two previous steps left behind (block-tag spaces,
-    # \xa0 from &nbsp;, stray newlines).
+    # Remove markup first so encoded text such as &lt; is decoded as text,
+    # then normalize Unicode and finally collapse spacing introduced by tags.
     text = remove_html(text)
     text = normalize_unicode(text)
     return normalize_whitespace(text)
@@ -147,7 +130,10 @@ def preprocess_text(text: Optional[str]) -> str:
 # --------------------------------------------------------------------------
 def drop_empty(documents: Iterable[Optional[str]]) -> list[str]:
     """Remove None, non-string and blank (whitespace-only) documents."""
-    return [d for d in documents if isinstance(d, str) and d.strip()]
+    return [
+        doc for doc in documents
+        if isinstance(doc, str) and doc.strip()
+    ]
 
 
 def remove_duplicates(documents: list[str]) -> list[str]:
@@ -156,13 +142,13 @@ def remove_duplicates(documents: list[str]) -> list[str]:
     Hint: a `set` of already-seen documents gives O(n). Do not call
     list(set(documents)) -- sets do not preserve order.
     """
-    seen: set[str] = set()
-    unique: list[str] = []
+    seen = set()
+    result = []
     for doc in documents:
         if doc not in seen:
             seen.add(doc)
-            unique.append(doc)
-    return unique
+            result.append(doc)
+    return result
 
 
 def preprocess_corpus(documents: Iterable[Optional[str]]) -> tuple[list[str], dict]:
@@ -174,14 +160,14 @@ def preprocess_corpus(documents: Iterable[Optional[str]]) -> tuple[list[str], di
     Return (clean_documents, stats) where stats has exactly these keys:
         n_input, n_empty_removed, n_duplicates_removed, n_output
     """
-    documents = list(documents)
-    cleaned = [preprocess_text(d) for d in documents]
-    non_empty = drop_empty(cleaned)
-    unique = remove_duplicates(non_empty)
+    raw_documents = list(documents)
+    cleaned = [preprocess_text(doc) for doc in raw_documents]
+    nonempty = drop_empty(cleaned)
+    unique = remove_duplicates(nonempty)
     stats = {
-        "n_input": len(documents),
-        "n_empty_removed": len(cleaned) - len(non_empty),
-        "n_duplicates_removed": len(non_empty) - len(unique),
+        "n_input": len(raw_documents),
+        "n_empty_removed": len(raw_documents) - len(nonempty),
+        "n_duplicates_removed": len(nonempty) - len(unique),
         "n_output": len(unique),
     }
     return unique, stats

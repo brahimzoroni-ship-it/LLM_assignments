@@ -80,35 +80,38 @@ class WordTokenizer:
         5. assign ids after the 4 special tokens
         """
         self._reset()
-        counts = Counter(tok for text in texts for tok in word_tokenize(text))
-        kept = [(tok, c) for tok, c in counts.items() if c >= self.min_freq]
-        kept.sort(key=lambda tc: (-tc[1], tc[0]))          # frequency desc, then alphabetical
+        counts = Counter(token for text in texts for token in word_tokenize(text))
+        ordered = sorted(
+            (token for token, count in counts.items() if count >= self.min_freq),
+            key=lambda token: (-counts[token], token),
+        )
         if self.max_vocab_size is not None:
-            kept = kept[: self.max_vocab_size]
-        for tok, _ in kept:
-            if tok not in self.token_to_id:                # e.g. a literal "[PAD]" can't be tokenized
-                new_id = len(self.token_to_id)             # as one token anyway, but stay safe
-                self.token_to_id[tok] = new_id
-                self.id_to_token[new_id] = tok
+            ordered = ordered[:max(0, self.max_vocab_size)]
+        for token in ordered:
+            idx = len(self.token_to_id)
+            self.token_to_id[token] = idx
+            self.id_to_token[idx] = token
 
     def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
         """Unknown tokens -> id of [UNK]. Optionally wrap with [BOS] ... [EOS]."""
-        unk = self.token_to_id[self.UNK]
-        ids = [self.token_to_id.get(tok, unk) for tok in word_tokenize(text)]
+        ids = [
+            self.token_to_id.get(token, self.token_to_id[self.UNK])
+            for token in word_tokenize(text)
+        ]
         if add_special_tokens:
-            ids = [self.token_to_id[self.BOS]] + ids + [self.token_to_id[self.EOS]]
+            ids = [self.token_to_id[self.BOS], *ids, self.token_to_id[self.EOS]]
         return ids
 
     def decode(self, ids: Iterable[int], skip_special_tokens: bool = True) -> str:
         """Ids -> tokens -> text (use detokenize). Unknown id -> ValueError."""
+        special_ids = {self.token_to_id[t] for t in self.SPECIAL_TOKENS}
         tokens = []
-        for i in ids:
-            if i not in self.id_to_token:
-                raise ValueError(f"unknown token id: {i}")
-            tok = self.id_to_token[i]
-            if skip_special_tokens and tok in self.SPECIAL_TOKENS:
+        for idx in ids:
+            if idx not in self.id_to_token:
+                raise ValueError(f"Unknown token id: {idx}")
+            if skip_special_tokens and idx in special_ids:
                 continue
-            tokens.append(tok)
+            tokens.append(self.id_to_token[idx])
         return detokenize(tokens)
 
     def oov_rate(self, texts: Iterable[str]) -> float:
@@ -116,11 +119,10 @@ class WordTokenizer:
 
         Return 0.0 if there are no tokens at all.
         """
-        unk = self.token_to_id[self.UNK]
         total = unknown = 0
+        unk_id = self.token_to_id[self.UNK]
         for text in texts:
-            for tok in word_tokenize(text):
-                total += 1
-                if self.token_to_id.get(tok, unk) == unk:
-                    unknown += 1
+            ids = self.encode(text)
+            total += len(ids)
+            unknown += sum(idx == unk_id for idx in ids)
         return unknown / total if total else 0.0

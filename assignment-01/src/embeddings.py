@@ -21,13 +21,6 @@ class EmbeddingMatrix:
     def num_parameters(self) -> int:
         return int(self.weight.size)
 
-    def _check_ids(self, token_ids) -> np.ndarray:
-        """Convert to an int array and raise IndexError for ids outside [0, vocab_size)."""
-        ids = np.asarray(token_ids, dtype=np.int64)
-        if ids.size and (ids.min() < 0 or ids.max() >= self.vocab_size):
-            raise IndexError(f"token id out of range [0, {self.vocab_size})")
-        return ids
-
     # ---- TODO -------------------------------------------------------------
     def __call__(self, token_ids) -> np.ndarray:
         """Row lookup.   (= notebook 05, exercise 5.1)
@@ -38,7 +31,13 @@ class EmbeddingMatrix:
 
         Hint: NumPy "fancy indexing": self.weight[ids]
         """
-        ids = self._check_ids(token_ids)
+        ids = np.asarray(token_ids)
+        if not np.issubdtype(ids.dtype, np.integer):
+            if not np.all(np.equal(ids, np.floor(ids))):
+                raise TypeError("token_ids must contain integers")
+            ids = ids.astype(int)
+        if np.any(ids < 0) or np.any(ids >= self.vocab_size):
+            raise IndexError("token id outside embedding vocabulary")
         return self.weight[ids]
 
     def one_hot(self, token_ids) -> np.ndarray:
@@ -46,11 +45,14 @@ class EmbeddingMatrix:
 
         Same IndexError rule as above.
         """
-        ids = self._check_ids(token_ids)
-        out = np.zeros(ids.shape + (self.vocab_size,), dtype=float)
-        # put a 1.0 at position `id` along the last axis, for every element of `ids`
-        np.put_along_axis(out, ids[..., None], 1.0, axis=-1)
-        return out
+        ids = np.asarray(token_ids)
+        if not np.issubdtype(ids.dtype, np.integer):
+            if not np.all(np.equal(ids, np.floor(ids))):
+                raise TypeError("token_ids must contain integers")
+            ids = ids.astype(int)
+        if np.any(ids < 0) or np.any(ids >= self.vocab_size):
+            raise IndexError("token id outside embedding vocabulary")
+        return np.eye(self.vocab_size, dtype=float)[ids]
 
     def lookup_via_matmul(self, token_ids) -> np.ndarray:
         """Same result as __call__, computed as one_hot(ids) @ self.weight.
